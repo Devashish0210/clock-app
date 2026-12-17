@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import datetime
 from pathlib import Path
 
 from clock import run_clock
@@ -10,6 +11,7 @@ from storage import (
     format_repeat,
     load_alarms,
     next_id,
+    parse_duration,
     parse_repeat,
     parse_time,
     save_alarms,
@@ -27,11 +29,37 @@ def cmd_add(args: argparse.Namespace, alarms_file: Path) -> None:
         repeat=repeat_days,
         enabled=True,
         snooze_minutes=args.snooze,
+        sound_file=args.sound,
+        escalate=args.escalate,
+        notify=args.notify,
     )
     alarms.append(alarm)
     save_alarms(alarms, alarms_file)
     print(
         f"Added alarm [{alarm.id}] at {alarm.time} ({format_repeat(alarm.repeat)}) - {alarm.label}"
+    )
+
+
+def cmd_timer(args: argparse.Namespace, alarms_file: Path) -> None:
+    delta = parse_duration(args.duration)
+    target = datetime.now() + delta
+    alarms = load_alarms(alarms_file)
+    alarm = Alarm(
+        id=next_id(alarms),
+        time=target.strftime("%H:%M"),
+        label=args.label or f"Timer ({args.duration})",
+        repeat=[],
+        enabled=True,
+        snooze_minutes=args.snooze,
+        target_dt=target.isoformat(timespec="seconds"),
+        sound_file=args.sound,
+        escalate=args.escalate,
+        notify=args.notify,
+    )
+    alarms.append(alarm)
+    save_alarms(alarms, alarms_file)
+    print(
+        f"Added timer [{alarm.id}] firing at {target.strftime('%H:%M:%S')} - {alarm.label}"
     )
 
 
@@ -98,6 +126,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_add.add_argument(
         "--snooze", "-s", type=int, default=5, help="Snooze duration in minutes (default: 5)"
     )
+    p_add.add_argument("--sound", default=None, help="Path to custom .wav/.mp3 audio file")
+    p_add.add_argument("--escalate", action="store_true", help="Gradually escalate beep intensity")
+    p_add.add_argument("--notify", action="store_true", help="Send OS desktop notification")
+
+    p_timer = subparsers.add_parser("timer", help="Set a countdown timer (e.g. 25m, 1h30m)")
+    p_timer.add_argument("duration", help="Duration (e.g. 25m, 1h30m, 45s)")
+    p_timer.add_argument("--label", "-l", default=None, help="Timer label")
+    p_timer.add_argument(
+        "--snooze", "-s", type=int, default=5, help="Snooze duration in minutes (default: 5)"
+    )
+    p_timer.add_argument("--sound", default=None, help="Path to custom .wav/.mp3 audio file")
+    p_timer.add_argument("--escalate", action="store_true", help="Gradually escalate beep intensity")
+    p_timer.add_argument("--notify", action="store_true", help="Send OS desktop notification")
 
     subparsers.add_parser("list", help="List all alarms")
 
@@ -119,6 +160,8 @@ def main() -> None:
 
     if args.command == "add":
         cmd_add(args, alarms_file)
+    elif args.command == "timer":
+        cmd_timer(args, alarms_file)
     elif args.command == "list":
         cmd_list(alarms_file)
     elif args.command == "delete":

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -69,6 +70,24 @@ def parse_time(time_str: str) -> str:
     raise ValueError(f"Invalid time format '{time_str}'. Use HH:MM (24h) or HH:MM AM/PM.")
 
 
+def parse_duration(duration_str: str) -> timedelta:
+    """Parse a duration string like '25m', '1h30m', '90s', or '1h 15m 10s' into a timedelta."""
+    cleaned = duration_str.strip().lower().replace(" ", "")
+    pattern = re.compile(r"^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$")
+    match = pattern.match(cleaned)
+    if not match or not any(match.groups()):
+        raise ValueError(
+            f"Invalid duration '{duration_str}'. Use formats like '25m', '1h30m', or '45s'."
+        )
+    hours = int(match.group(1) or 0)
+    minutes = int(match.group(2) or 0)
+    seconds = int(match.group(3) or 0)
+    td = timedelta(hours=hours, minutes=minutes, seconds=seconds)
+    if td.total_seconds() <= 0:
+        raise ValueError("Duration must be greater than 0.")
+    return td
+
+
 @dataclass
 class Alarm:
     id: int
@@ -78,6 +97,10 @@ class Alarm:
     enabled: bool = True
     snooze_minutes: int = 5
     snooze_until: Optional[str] = None  # ISO timestamp if currently snoozed
+    target_dt: Optional[str] = None  # ISO timestamp for countdown timers
+    sound_file: Optional[str] = None  # Optional path to .wav/.mp3
+    escalate: bool = False  # Gradually increase beep intensity
+    notify: bool = False  # Send desktop notification when triggered
 
     def next_trigger(self, now: Optional[datetime] = None) -> Optional[datetime]:
         """Return the next datetime this alarm will fire, or None if disabled."""
@@ -89,6 +112,10 @@ class Alarm:
             snooze_dt = datetime.fromisoformat(self.snooze_until)
             if snooze_dt > now:
                 return snooze_dt
+
+        if self.target_dt:
+            target = datetime.fromisoformat(self.target_dt)
+            return target if target > now else now
 
         hour, minute = map(int, self.time.split(":"))
         today_target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)

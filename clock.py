@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
-from sound import play_beep_pattern
+from sound import play_alarm_sound, send_notification, stop_alarm_sound
 from storage import Alarm, DEFAULT_ALARMS_FILE, format_repeat, load_alarms, save_alarms
 
 
@@ -75,6 +75,10 @@ def _render_clock(alarms: list[Alarm], now: datetime) -> None:
 
 def _ring_alarm(alarm: Alarm, alarms: list[Alarm], alarms_file: Path) -> None:
     """Ring the alarm until the user presses 's' (snooze) or 'd'/Enter (dismiss)."""
+    if alarm.notify:
+        send_notification("CLI Alarm Clock", f"{alarm.label} ({alarm.time})")
+
+    step = 0
     while True:
         sys.stdout.write("\033[H\033[J")
         sys.stdout.write("=" * 50 + "\n")
@@ -88,18 +92,24 @@ def _ring_alarm(alarm: Alarm, alarms: list[Alarm], alarms_file: Path) -> None:
         sys.stdout.write("=" * 50 + "\n")
         sys.stdout.flush()
 
-        play_beep_pattern()
+        play_alarm_sound(
+            sound_file=alarm.sound_file, step=step, escalate=alarm.escalate
+        )
+        step += 1
 
         # Poll for key for ~0.5s between beeps
         for _ in range(10):
             key = _read_key_nonblocking()
             if key == "s":
+                stop_alarm_sound()
                 snooze_dt = datetime.now() + timedelta(minutes=alarm.snooze_minutes)
                 alarm.snooze_until = snooze_dt.isoformat(timespec="seconds")
                 save_alarms(alarms, alarms_file)
                 return
             if key in ("d", "\r", "\n"):
+                stop_alarm_sound()
                 alarm.snooze_until = None
+                alarm.target_dt = None
                 if not alarm.repeat:
                     alarm.enabled = False
                 save_alarms(alarms, alarms_file)
@@ -127,6 +137,10 @@ def run_clock(alarms_file: Path = DEFAULT_ALARMS_FILE) -> None:
                 if alarm.snooze_until:
                     snooze_dt = datetime.fromisoformat(alarm.snooze_until)
                     if now >= snooze_dt:
+                        should_fire = True
+                elif alarm.target_dt:
+                    target = datetime.fromisoformat(alarm.target_dt)
+                    if now >= target:
                         should_fire = True
                 else:
                     if now.strftime("%H:%M") == alarm.time:
