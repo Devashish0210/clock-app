@@ -4,7 +4,7 @@ import argparse
 from datetime import datetime
 from pathlib import Path
 
-from clock import run_clock
+from clock import run_clock, run_pomodoro
 from storage import (
     Alarm,
     DEFAULT_ALARMS_FILE,
@@ -14,6 +14,7 @@ from storage import (
     parse_duration,
     parse_repeat,
     parse_time,
+    resolve_timezone,
     save_alarms,
 )
 
@@ -21,6 +22,7 @@ from storage import (
 def cmd_add(args: argparse.Namespace, alarms_file: Path) -> None:
     norm_time = parse_time(args.time)
     repeat_days = parse_repeat(args.repeat)
+    tz_iana = resolve_timezone(args.tz)
     alarms = load_alarms(alarms_file)
     alarm = Alarm(
         id=next_id(alarms),
@@ -32,11 +34,14 @@ def cmd_add(args: argparse.Namespace, alarms_file: Path) -> None:
         sound_file=args.sound,
         escalate=args.escalate,
         notify=args.notify,
+        challenge=args.challenge,
+        timezone=tz_iana,
     )
     alarms.append(alarm)
     save_alarms(alarms, alarms_file)
+    tz_info = f" [{tz_iana}]" if tz_iana else ""
     print(
-        f"Added alarm [{alarm.id}] at {alarm.time} ({format_repeat(alarm.repeat)}) - {alarm.label}"
+        f"Added alarm [{alarm.id}] at {alarm.time}{tz_info} ({format_repeat(alarm.repeat)}) - {alarm.label}"
     )
 
 
@@ -55,6 +60,7 @@ def cmd_timer(args: argparse.Namespace, alarms_file: Path) -> None:
         sound_file=args.sound,
         escalate=args.escalate,
         notify=args.notify,
+        challenge=args.challenge,
     )
     alarms.append(alarm)
     save_alarms(alarms, alarms_file)
@@ -102,14 +108,14 @@ def cmd_toggle(args: argparse.Namespace, alarms_file: Path) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="clock",
-        description="Python CLI Alarm Clock with JSON persistence and live terminal display.",
+        prog="alarm",
+        description="Python CLI Alarm Clock with ~/.alarms.json persistence and Rich live TUI.",
     )
     parser.add_argument(
         "--file",
         type=Path,
         default=DEFAULT_ALARMS_FILE,
-        help="Path to alarms JSON file (default: alarms.json)",
+        help="Path to alarms JSON file (default: ~/.alarms.json)",
     )
 
     subparsers = parser.add_subparsers(dest="command")
@@ -129,6 +135,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_add.add_argument("--sound", default=None, help="Path to custom .wav/.mp3 audio file")
     p_add.add_argument("--escalate", action="store_true", help="Gradually escalate beep intensity")
     p_add.add_argument("--notify", action="store_true", help="Send OS desktop notification")
+    p_add.add_argument("--challenge", action="store_true", help="Require math challenge to dismiss")
+    p_add.add_argument("--tz", default=None, help="Timezone (e.g. EST, PST, UTC, America/New_York)")
 
     p_timer = subparsers.add_parser("timer", help="Set a countdown timer (e.g. 25m, 1h30m)")
     p_timer.add_argument("duration", help="Duration (e.g. 25m, 1h30m, 45s)")
@@ -139,6 +147,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_timer.add_argument("--sound", default=None, help="Path to custom .wav/.mp3 audio file")
     p_timer.add_argument("--escalate", action="store_true", help="Gradually escalate beep intensity")
     p_timer.add_argument("--notify", action="store_true", help="Send OS desktop notification")
+    p_timer.add_argument("--challenge", action="store_true", help="Require math challenge to dismiss")
+
+    p_pomo = subparsers.add_parser("pomodoro", help="Start Pomodoro cycle timer (25m work / 5m break)")
+    p_pomo.add_argument("--work", type=int, default=25, help="Work minutes (default: 25)")
+    p_pomo.add_argument("--break", dest="break_min", type=int, default=5, help="Break minutes (default: 5)")
+    p_pomo.add_argument("--cycles", type=int, default=4, help="Number of work cycles (default: 4)")
+    p_pomo.add_argument("--notify", action="store_true", help="Send OS desktop notification")
 
     subparsers.add_parser("list", help="List all alarms")
 
@@ -162,6 +177,13 @@ def main() -> None:
         cmd_add(args, alarms_file)
     elif args.command == "timer":
         cmd_timer(args, alarms_file)
+    elif args.command == "pomodoro":
+        run_pomodoro(
+            work_minutes=args.work,
+            break_minutes=args.break_min,
+            cycles=args.cycles,
+            notify=args.notify,
+        )
     elif args.command == "list":
         cmd_list(alarms_file)
     elif args.command == "delete":

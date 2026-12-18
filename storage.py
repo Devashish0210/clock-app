@@ -6,8 +6,9 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
+from zoneinfo import ZoneInfo
 
-DEFAULT_ALARMS_FILE = Path(__file__).parent / "alarms.json"
+DEFAULT_ALARMS_FILE = Path.home() / ".alarms.json"
 
 DAY_MAP = {
     "mon": 0,
@@ -19,6 +20,31 @@ DAY_MAP = {
     "sun": 6,
 }
 DAY_NAMES = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+
+TZ_ALIASES = {
+    "UTC": "UTC",
+    "GMT": "Europe/London",
+    "EST": "America/New_York",
+    "EDT": "America/New_York",
+    "CST": "America/Chicago",
+    "CDT": "America/Chicago",
+    "MST": "America/Denver",
+    "PST": "America/Los_Angeles",
+    "PDT": "America/Los_Angeles",
+    "IST": "Asia/Kolkata",
+    "CET": "Europe/Berlin",
+    "JST": "Asia/Tokyo",
+}
+
+
+def resolve_timezone(tz_str: Optional[str]) -> Optional[str]:
+    """Resolve a timezone abbreviation or IANA name, validating with ZoneInfo."""
+    if not tz_str:
+        return None
+    cleaned = tz_str.strip()
+    iana = TZ_ALIASES.get(cleaned.upper(), cleaned)
+    ZoneInfo(iana)  # validates
+    return iana
 
 
 def parse_repeat(repeat_str: Optional[str]) -> list[int]:
@@ -101,9 +127,11 @@ class Alarm:
     sound_file: Optional[str] = None  # Optional path to .wav/.mp3
     escalate: bool = False  # Gradually increase beep intensity
     notify: bool = False  # Send desktop notification when triggered
+    challenge: bool = False  # Require math/phrase challenge to dismiss
+    timezone: Optional[str] = None  # Optional IANA timezone (e.g. America/New_York)
 
     def next_trigger(self, now: Optional[datetime] = None) -> Optional[datetime]:
-        """Return the next datetime this alarm will fire, or None if disabled."""
+        """Return the next local naive datetime this alarm will fire, or None if disabled."""
         if not self.enabled:
             return None
         now = now or datetime.now()
@@ -118,6 +146,19 @@ class Alarm:
             return target if target > now else now
 
         hour, minute = map(int, self.time.split(":"))
+        if self.timezone:
+            tz = ZoneInfo(self.timezone)
+            now_tz = datetime.now(tz)
+            today_tz = now_tz.replace(hour=hour, minute=minute, second=0, microsecond=0)
+            if not self.repeat:
+                target_tz = today_tz if today_tz > now_tz else today_tz + timedelta(days=1)
+                return target_tz.astimezone().replace(tzinfo=None)
+            for offset in range(8):
+                cand_tz = today_tz + timedelta(days=offset)
+                if cand_tz.weekday() in self.repeat and cand_tz > now_tz:
+                    return cand_tz.astimezone().replace(tzinfo=None)
+            return None
+
         today_target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
 
         if not self.repeat:

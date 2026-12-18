@@ -8,8 +8,14 @@ from pathlib import Path
 from typing import Optional
 
 
+_custom_playing = False
+
+
 def _play_custom_file(path: Path) -> bool:
-    """Attempt to play a custom .wav or .mp3 file. Returns True if playback started."""
+    """Attempt to play a custom .wav or .mp3 file in a loop. Returns True if playing."""
+    global _custom_playing
+    if _custom_playing:
+        return True
     if not path.exists():
         return False
 
@@ -20,7 +26,8 @@ def _play_custom_file(path: Path) -> bool:
         if not pygame.mixer.get_init():
             pygame.mixer.init()
         pygame.mixer.music.load(str(path))
-        pygame.mixer.music.play()
+        pygame.mixer.music.play(-1)
+        _custom_playing = True
         return True
     except Exception:
         pass
@@ -30,6 +37,7 @@ def _play_custom_file(path: Path) -> bool:
         from playsound import playsound  # type: ignore
 
         playsound(str(path), block=False)
+        _custom_playing = True
         return True
     except Exception:
         pass
@@ -38,7 +46,10 @@ def _play_custom_file(path: Path) -> bool:
     if sys.platform == "win32" and path.suffix.lower() == ".wav":
         import winsound
 
-        winsound.PlaySound(str(path), winsound.SND_FILENAME | winsound.SND_ASYNC)
+        winsound.PlaySound(
+            str(path), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_LOOP
+        )
+        _custom_playing = True
         return True
 
     # macOS / Linux CLI players
@@ -49,6 +60,7 @@ def _play_custom_file(path: Path) -> bool:
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
+            _custom_playing = True
             return True
 
     return False
@@ -83,6 +95,9 @@ def play_alarm_sound(
 
 def stop_alarm_sound() -> None:
     """Stop any looping/async custom audio playback."""
+    global _custom_playing
+    _custom_playing = False
+
     try:
         import pygame  # type: ignore
 
@@ -99,36 +114,31 @@ def stop_alarm_sound() -> None:
 
 def send_notification(title: str, message: str) -> None:
     """Send a non-blocking OS desktop notification."""
-    # Try plyer
-    try:
-        from plyer import notification  # type: ignore
-
-        notification.notify(title=title, message=message, timeout=10)
-        return
-    except Exception:
-        pass
-
-    # Try win10toast on Windows
     if sys.platform == "win32":
         try:
-            from win10toast import ToastNotifier  # type: ignore
+            from winotify import Notification  # type: ignore
 
-            ToastNotifier().show_toast(title, message, duration=8, threaded=True)
+            toast = Notification(
+                app_id="CLI Alarm Clock",
+                title=title,
+                msg=message,
+                duration="short",
+            )
+            toast.show()
             return
         except Exception:
             pass
 
-        # Zero-dependency Windows PowerShell balloon notification
+        safe_title = title.replace("'", "").replace('"', "")
+        safe_msg = message.replace("'", "").replace('"', "")
         ps_script = (
-            "Add-Type -AssemblyName System.Windows.Forms;"
-            "$n = New-Object System.Windows.Forms.NotifyIcon;"
-            "$n.Icon = [System.Drawing.SystemIcons]::Information;"
-            f"$n.BalloonTipTitle = '{title.replace(chr(39), '')}';"
-            f"$n.BalloonTipText = '{message.replace(chr(39), '')}';"
-            "$n.Visible = $true;"
-            "$n.ShowBalloonTip(8000);"
-            "Start-Sleep -Seconds 2;"
-            "$n.Dispose()"
+            "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null;"
+            "[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null;"
+            "$xml = New-Object Windows.Data.Xml.Dom.XmlDocument;"
+            f'$xml.LoadXml("<toast><visual><binding template=\'ToastText02\'><text id=\'1\'>{safe_title}</text><text id=\'2\'>{safe_msg}</text></binding></visual></toast>");'
+            "$toast = [Windows.UI.Notifications.ToastNotification]::new($xml);"
+            "$notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe');"
+            "$notifier.Show($toast)"
         )
         subprocess.Popen(
             ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps_script],
@@ -136,6 +146,15 @@ def send_notification(title: str, message: str) -> None:
             stderr=subprocess.DEVNULL,
         )
         return
+
+    # Try plyer on non-Windows
+    try:
+        from plyer import notification  # type: ignore
+
+        notification.notify(title=title, message=message, timeout=10)
+        return
+    except Exception:
+        pass
 
     # macOS
     if sys.platform == "darwin" and shutil.which("osascript"):

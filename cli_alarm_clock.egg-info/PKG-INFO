@@ -1,0 +1,6 @@
+Metadata-Version: 2.4
+Name: cli-alarm-clock
+Version: 0.1.0
+Summary: Python CLI Alarm Clock with Rich live TUI and ~/.alarms.json persistence
+Requires-Python: >=3.10
+Requires-Dist: rich>=13.0.0

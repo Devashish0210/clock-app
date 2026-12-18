@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cli-alarm-clock"
+version = "0.1.0"
+description = "Python CLI Alarm Clock with Rich live TUI and ~/.alarms.json persistence"
+requires-python = ">=3.10"
+dependencies = [
+    "rich>=13.0.0",
+    "plyer>=2.1.0; sys_platform != 'win32'",
+    "winotify>=1.1.0; sys_platform == 'win32'",
+]
+
+[project.scripts]
+alarm = "main:main"
+
+[tool.setuptools]
+py-modules = ["clock", "main", "sound", "storage"]
